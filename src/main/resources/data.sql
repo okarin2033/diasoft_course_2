@@ -18,4 +18,5 @@ INSERT INTO book_comment(book_id, text) VALUES
   (2, 'Классика'),
   (3, 'Читается на одном дыхании');
 
-
+INSERT INTO users(username, password) VALUES
+  ('user', '$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubK3.HZWzG3YB1tlRy.fqvM/BG');
