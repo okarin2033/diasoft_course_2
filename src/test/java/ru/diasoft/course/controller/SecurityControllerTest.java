@@ -4,12 +4,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -20,22 +20,24 @@ public class SecurityControllerTest {
 
     @Test
     public void accessProtectedResourceWithoutLoginShouldRedirect() throws Exception {
-        mockMvc.perform(get("/books"))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("http://localhost/login"));
+        mockMvc.perform(get("/api/books"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
     public void accessLoginPublicResourceShouldBeOk() throws Exception {
-        mockMvc.perform(get("/login"))
-                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\": \"test\", \"password\": \"test\"}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
     public void createUserShouldBePublic() throws Exception {
-        mockMvc.perform(post("/users")
-                .contentType("application/json")
-                .content("{\"username\": \"newuser\", \"password\": \"password\"}"))
-                .andExpect(status().isCreated());
+        String uniqueUsername = "newuser" + System.currentTimeMillis();
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\": \"" + uniqueUsername + "\", \"password\": \"password\"}"))
+                .andExpect(status().isOk());
     }
 }

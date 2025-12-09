@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
+import Cookies from 'js-cookie'
 import './index.css'
 
 type Book = { id: number; title: string; authorName: string; genreName: string }
 type Comment = { id: number; text: string }
+
+const TOKEN_COOKIE = 'jwt_token'
 
 export default function App() {
   const [books, setBooks] = useState<Book[]>([])
@@ -24,11 +27,18 @@ export default function App() {
   const [comments, setComments] = useState<Comment[]>([])
   const [newComment, setNewComment] = useState('')
 
+  function getAuthHeaders() {
+    const token = Cookies.get(TOKEN_COOKIE)
+    return token ? { 'Authorization': `Bearer ${token}` } : {}
+  }
+
   async function loadBooks() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/books', { credentials: 'include' })
+      const res = await fetch('/api/books', {
+        headers: getAuthHeaders()
+      })
       if (res.status === 401) {
         setAuthed(false)
         setBooks([])
@@ -50,17 +60,22 @@ export default function App() {
     setLoading(true)
     setError(null)
     try {
-      const body = new URLSearchParams()
-      body.set('username', username)
-      body.set('password', password)
-      const res = await fetch('/login', {
+      const res = await fetch('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        credentials: 'include',
-        redirect: 'follow'
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
       })
-      if (res.status === 401) throw new Error('Неверные учетные данные')
+
+      if (!res.ok) {
+        const data = await res.json()
+        throw new Error(data.message || 'Login failed')
+      }
+
+      const data = await res.json()
+      if (data.token) {
+        Cookies.set(TOKEN_COOKIE, data.token, { expires: 1 })
+      }
+
       setAuthed(true)
       await loadBooks()
     } catch (e: any) {
@@ -75,13 +90,24 @@ export default function App() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/users', {
+      const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password })
       })
-      if (!res.ok) throw new Error(await res.text())
-      await login(new Event('submit') as any)
+
+      if (!res.ok) {
+        const data = await res.json()
+        throw new Error(data.message || 'Registration failed')
+      }
+
+      const data = await res.json()
+      if (data.token) {
+        Cookies.set(TOKEN_COOKIE, data.token, { expires: 1 })
+      }
+
+      setAuthed(true)
+      await loadBooks()
     } catch (e: any) {
       setError(e.message || 'Ошибка регистрации')
     } finally {
@@ -90,7 +116,11 @@ export default function App() {
   }
 
   async function logout() {
-    await fetch('/logout', { method: 'POST', credentials: 'include' })
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: getAuthHeaders()
+    })
+    Cookies.remove(TOKEN_COOKIE)
     setAuthed(false)
     setBooks([])
   }
@@ -123,16 +153,20 @@ export default function App() {
       if (editBook) {
         await fetch(`/api/books/${editBook.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          credentials: 'include'
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAuthHeaders()
+          },
+          body: JSON.stringify(payload)
         })
       } else {
         await fetch('/api/books', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          credentials: 'include'
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAuthHeaders()
+          },
+          body: JSON.stringify(payload)
         })
       }
       setShowModal(false)
@@ -146,14 +180,19 @@ export default function App() {
 
   async function deleteBook(id: number) {
     if (!confirm('Удалить книгу?')) return
-    await fetch(`/api/books/${id}`, { method: 'DELETE', credentials: 'include' })
+    await fetch(`/api/books/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    })
     await loadBooks()
   }
 
   async function openComments(bookId: number) {
     setCommentsBookId(bookId)
     setShowComments(true)
-    const res = await fetch(`/api/books/${bookId}/comments`, { credentials: 'include' })
+    const res = await fetch(`/api/books/${bookId}/comments`, {
+      headers: getAuthHeaders()
+    })
     if (res.ok) setComments(await res.json())
   }
 
@@ -162,22 +201,51 @@ export default function App() {
     if (!commentsBookId || !newComment.trim()) return
     await fetch(`/api/books/${commentsBookId}/comments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: newComment }),
-      credentials: 'include'
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders()
+      },
+      body: JSON.stringify({ text: newComment })
     })
     setNewComment('')
     await openComments(commentsBookId)
   }
 
   async function deleteComment(id: number) {
-    await fetch(`/api/comments/${id}`, { method: 'DELETE', credentials: 'include' })
+    await fetch(`/api/comments/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    })
     if (commentsBookId) await openComments(commentsBookId)
   }
 
   useEffect(() => {
-    loadBooks()
+    checkAuth()
   }, [])
+
+  async function checkAuth() {
+    const token = Cookies.get(TOKEN_COOKIE)
+    if (!token) {
+      setAuthed(false)
+      return
+    }
+
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: getAuthHeaders()
+      })
+      if (res.ok) {
+        setAuthed(true)
+        await loadBooks()
+      } else {
+        Cookies.remove(TOKEN_COOKIE)
+        setAuthed(false)
+      }
+    } catch {
+      Cookies.remove(TOKEN_COOKIE)
+      setAuthed(false)
+    }
+  }
 
   if (!authed) {
     return (
